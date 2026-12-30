@@ -17,10 +17,10 @@ jobs:
       - name: Checkout repository (SHA-256 compatible)
         uses: actions/checkout@v7
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install dependencies
         run: |
