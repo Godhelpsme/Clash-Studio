@@ -59,8 +59,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check optional Docker Hub credentials
+        id: dockerhub_check
+        env:
+          DH_USER: ${{ vars.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Optional Log in to Docker Hub
-        if: ${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        if: steps.dockerhub_check.outputs.enabled == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
@@ -72,7 +84,7 @@ jobs:
         with:
           images: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-            name=${{ vars.DOCKERHUB_USERNAME || 'dockerhub-disabled' }}/clash-studio,enable=${{ vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+            name=${{ vars.DOCKERHUB_USERNAME || 'dockerhub-disabled' }}/clash-studio,enable=${{ steps.dockerhub_check.outputs.enabled == 'true' }}
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
