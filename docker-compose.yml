@@ -1,0 +1,174 @@
+# Clash Studio 统一 Docker Compose 编排（基于 Profiles 按需组合）
+#
+# 用法示例 / Usage Examples:
+# 1) 单机本地文件模式 (默认) / Standalone File Mode:
+#    docker compose up -d --build
+#
+# 2) 配合同机 Mihomo 容器热重载 / With Mihomo Hot-Reload:
+#    docker compose --profile mihomo up -d --build
+#
+# 3) 使用 MySQL 8.4 数据库持久化（需在 .env 设置 STORAGE_DRIVER=mysql 与 MYSQL_PASSWORD）:
+#    docker compose --profile mysql up -d --build
+#
+# 4) 使用 PostgreSQL 16 数据库持久化（需在 .env 设置 STORAGE_DRIVER=postgres 与 POSTGRES_PASSWORD）:
+#    docker compose --profile postgres up -d --build
+#
+# 5) 自由组合（例如 Mihomo + PostgreSQL 同机一体化运行）:
+#    docker compose --profile mihomo --profile postgres up -d --build
+#
+# 提示：也可直接在 .env 中设置 COMPOSE_PROFILES=mihomo,postgres，此后直接执行 docker compose up -d 即可。
+
+services:
+  clash-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: clash-studio
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # 与可选的 mihomo 容器共享同一宿主机配置目录（数据库模式下开启 DB_MIRROR_LOCAL_FILES=true 会自动同步写盘）
+      - ${CONFIGS_DIR:-./configs}:/app/configs
+      - ./rules:/app/rules
+      - ./.backups:/app/.backups
+      - ./.data:/app/.data
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - TRUST_PROXY=${TRUST_PROXY:-false}
+      - AUTH_ENABLED=${AUTH_ENABLED:-true}
+      - AUTH_USERNAME=${AUTH_USERNAME:?请先在 .env 中设置 AUTH_USERNAME}
+      - AUTH_PASSWORD=${AUTH_PASSWORD:?请先在 .env 中设置 AUTH_PASSWORD}
+      - AUTH_JWT_SECRET=${AUTH_JWT_SECRET:?请先在 .env 中设置 AUTH_JWT_SECRET}
+      - AUTH_JWT_TTL_MS=${AUTH_JWT_TTL_MS:-}
+      - AUTH_TOKEN_TTL_MS=${AUTH_TOKEN_TTL_MS:-86400000}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - UPLOAD_MAX_FILE_SIZE_MB=${UPLOAD_MAX_FILE_SIZE_MB:-5}
+      - YAML_TASK_TIMEOUT_MS=${YAML_TASK_TIMEOUT_MS:-15000}
+      - YAML_MAX_PENDING=${YAML_MAX_PENDING:-200}
+      - YAML_MAX_ALIAS_COUNT=${YAML_MAX_ALIAS_COUNT:-200}
+      - SUB_TOKEN=${SUB_TOKEN:-}
+      # Mihomo External Controller 热重载联动参数（启用 --profile mihomo 时可设为 http://mihomo:9090）
+      - MIHOMO_CONTROLLER_URL=${MIHOMO_CONTROLLER_URL:-}
+      - MIHOMO_CONTROLLER_SECRET=${MIHOMO_CONTROLLER_SECRET:-}
+      - MIHOMO_CONFIG_DIR=${MIHOMO_CONFIG_DIR:-/root/.config/mihomo}
+      - MIHOMO_RELOAD_MODE=${MIHOMO_RELOAD_MODE:-path}
+      - MIHOMO_AUTO_RELOAD=${MIHOMO_AUTO_RELOAD:-false}
+      # 存储驱动：file (默认) | mysql | postgres
+      - STORAGE_DRIVER=${STORAGE_DRIVER:-file}
+      - DB_MIRROR_LOCAL_FILES=${DB_MIRROR_LOCAL_FILES:-true}
+      - DB_BACKUP_MAX_KEEP=${DB_BACKUP_MAX_KEEP:-100}
+      # MySQL 连接参数（当 STORAGE_DRIVER=mysql 时生效；未指定 MYSQL_HOST 时默认直连容器内网 mysql 服务）
+      - MYSQL_URL=${MYSQL_URL:-}
+      - MYSQL_HOST=${MYSQL_HOST:-mysql}
+      - MYSQL_PORT=${MYSQL_PORT:-3306}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-clash_studio}
+      - MYSQL_USER=${MYSQL_USER:-clash_studio}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-}
+      - MYSQL_SSL=${MYSQL_SSL:-false}
+      # PostgreSQL 连接参数（当 STORAGE_DRIVER=postgres 时生效；未指定 POSTGRES_HOST 时默认直连容器内网 postgres 服务）
+      - POSTGRES_URL=${POSTGRES_URL:-}
+      - POSTGRES_HOST=${POSTGRES_HOST:-postgres}
+      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
+      - POSTGRES_DATABASE=${POSTGRES_DATABASE:-clash_studio}
+      - POSTGRES_USER=${POSTGRES_USER:-clash_studio}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+      - POSTGRES_SSL=${POSTGRES_SSL:-false}
+      # 可选：WebDAV 云端自动备份
+      - WEBDAV_URL=${WEBDAV_URL:-}
+      - WEBDAV_USERNAME=${WEBDAV_USERNAME:-}
+      - WEBDAV_PASSWORD=${WEBDAV_PASSWORD:-}
+      - WEBDAV_REMOTE_DIR=${WEBDAV_REMOTE_DIR:-/clash-studio-backups}
+      - WEBDAV_AUTO_BACKUP=${WEBDAV_AUTO_BACKUP:-false}
+      - WEBDAV_INTERVAL_HOURS=${WEBDAV_INTERVAL_HOURS:-24}
+      - WEBDAV_MAX_KEEP=${WEBDAV_MAX_KEEP:-15}
+    depends_on:
+      mysql:
+        condition: service_healthy
+        required: false
+      postgres:
+        condition: service_healthy
+        required: false
+      mihomo:
+        condition: service_started
+        required: false
+    restart: unless-stopped
+    networks:
+      - clash-studio-net
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/api/auth/status', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)}).on('error', () => process.exit(1));"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ==================== Profile: mihomo ====================
+  mihomo:
+    image: metacubex/mihomo:latest
+    container_name: clash-studio-mihomo
+    profiles: ["mihomo"]
+    ports:
+      - "${MIHOMO_MIXED_PORT:-7890}:7890"
+      - "${MIHOMO_UI_PORT:-9090}:9090"
+    volumes:
+      - ${CONFIGS_DIR:-./configs}:/root/.config/mihomo
+    # 如需在 Linux 容器内开启 TUN 透明代理，请取消下方 cap_add 与 devices 注释
+    # cap_add:
+    #   - NET_ADMIN
+    # devices:
+    #   - /dev/net/tun:/dev/net/tun
+    restart: unless-stopped
+    networks:
+      - clash-studio-net
+
+  # ==================== Profile: mysql ====================
+  mysql:
+    image: mysql:8.4
+    container_name: clash-studio-mysql
+    profiles: ["mysql"]
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-change-root-password}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-clash_studio}
+      - MYSQL_USER=${MYSQL_USER:-clash_studio}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+    networks:
+      - clash-studio-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "$$MYSQL_USER", "--password=$$MYSQL_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  # ==================== Profile: postgres ====================
+  postgres:
+    image: postgres:16-alpine
+    container_name: clash-studio-postgres
+    profiles: ["postgres"]
+    environment:
+      - POSTGRES_DB=${POSTGRES_DATABASE:-clash_studio}
+      - POSTGRES_USER=${POSTGRES_USER:-clash_studio}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - clash-studio-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+volumes:
+  mysql-data:
+  postgres-data:
+
+networks:
+  clash-studio-net:
+    driver: bridge

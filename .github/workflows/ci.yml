@@ -1,0 +1,64 @@
+name: CI Syntax & Test Verification
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify-code-and-tests:
+    name: Syntax, Type-Check, Build & Integration Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd backend && npm ci
+          cd ../frontend && npm ci
+
+      - name: Verify JS syntax, templates, rulesets & YAML/JSON/DAE schemas
+        run: npm run verify
+
+      - name: Frontend TypeScript & Vue template type-check
+        run: cd frontend && npm run type-check
+
+      - name: Production frontend build & static bundle sync
+        run: npm run build
+
+      - name: Backend unit & integration tests
+        run: cd backend && npm test
+
+  verify-docker:
+    name: Docker Compose Profiles & Image Build Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate unified docker-compose.yml across all profiles
+        env:
+          AUTH_USERNAME: ci_admin
+          AUTH_PASSWORD: CiStrongPassword123!
+          AUTH_JWT_SECRET: ci-verify-random-32-character-jwt-secret
+          MYSQL_PASSWORD: CiMysqlPassword123!
+          POSTGRES_PASSWORD: CiPostgresPassword123!
+        run: |
+          docker compose config --quiet
+          docker compose --profile mihomo config --quiet
+          docker compose --profile mysql config --quiet
+          docker compose --profile postgres config --quiet
+          docker compose --profile mihomo --profile postgres config --quiet
+
+      - name: Verify multi-stage Dockerfile build
+        run: docker build -t clash-studio:ci-check .

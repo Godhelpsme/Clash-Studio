@@ -1,0 +1,32 @@
+{
+  "name": "clash-studio",
+  "version": "1.0.0",
+  "description": "多内核配置可视化编辑、节点转换与订阅托管工作台 (整合 Mihomo / sing-box / dae / honk)",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "npm run build:frontend && npm run copy-dist",
+    "build:frontend": "cd frontend && npm run build",
+    "copy-dist": "node scripts/copy-dist.js",
+    "verify": "node scripts/verify-assets.mjs",
+    "test": "npm run verify && cd frontend && npm run type-check && cd ../backend && npm test",
+    "start": "cd backend && npm start",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
+  },
+  "keywords": [
+    "clash",
+    "config",
+    "editor",
+    "yaml",
+    "mihomo"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
